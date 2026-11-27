@@ -285,3 +285,20 @@ def test_calls_before_a_planner_exception_stay_in_the_record(env, monkeypatch):
     assert rec.total_calls == 3 and len(rec.calls) == 3
     assert [c.purpose for c in rec.calls] == ["route", "plan", "compose"]
     assert rec.error.startswith("planner: RuntimeError: executor crashed")
+
+
+def test_bare_step_names_examples_by_kind_and_workbook_only_cell_lookup(env):
+    cfg, manifest = env
+    from municipal_qa.profiling.profile import ProfileStore
+
+    store = ProfileStore(cfg, manifest)
+    ctx = ExecContext(store, Conventions(raw_context=""), [GUIDE, TABLE])
+    steps = [Step(op="count_rows", save_as="total", args={"source_id": TABLE}),
+             Step(op="calc", save_as="half", args={"expression": "total / 2", "label": "total"}),
+             Step(op="share", save_as="pct", args={"part": "half", "total": "total"})]  # fmt: skip
+    ex = execute(Plan(steps=steps), ctx)
+    assert ex.ok, [r.error for r in ex.results]
+    assert ex.results[2].facts[0].display == "50.00%" and ex.steps[1].args["label"] == "total"
+    text = planner.examples_for("compare", None, kinds={"table", "document"})
+    assert "cell_lookup" not in text and "Question:" in text
+    assert planner.constrained_args("cell_lookup", store.get_many([GUIDE, TABLE])) is None

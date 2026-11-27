@@ -149,6 +149,8 @@ def test_text_ops_cite_passage_locators(env):
     assert s[0].locators[0].text.startswith('section "Markers"')
     f = run("find_passages", query="planting year", k=2)
     assert len(f) == 2 and f[0].claim
+    near = run("get_definition", term="planting season")
+    assert near and "no passage uses the exact term" in near[0].note
     bad = run_step(Step(op="get_section", args={"heading": "Nope"}, save_as="x"), {}, ctx)
     assert not bad.ok and "no section" in bad.error
 

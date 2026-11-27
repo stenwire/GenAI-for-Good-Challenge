@@ -10,6 +10,9 @@ from municipal_qa.schema import Plan, Step, ToolResult
 from municipal_qa.tools.registry import ExecContext, run_step
 
 SOURCE_KEYS = ("source_id", "source_a", "source_b", "mask_source")
+NAME_ARGS = {"label", "label_a", "label_b", "unit", "text", "term", "query", "heading", "sheet",
+             "table", "column", "row", "block", "key_column", "func", "op", "from_unit",
+             "to_unit", "mode", "name", "entity"}  # fmt: skip
 _SID = re.compile(r"SRC_[0-9a-f]{12}")
 _WHERE = re.compile(r"^\s*([^<>=!]+?)\s*(==|=|!=|>=|<=|>|<)\s*(.+?)\s*$")
 
@@ -106,6 +109,13 @@ def normalise(step: Step, ctx: ExecContext) -> Step:
         sheet, _, cell = ref.rpartition("!")
         args["ref"] = cell.replace("$", "")
         args.setdefault("sheet", sheet.strip("'"))
+    names = [n for n in ctx.env if n.isidentifier()]
+    for k, v in list(args.items()):
+        if isinstance(v, str) and v.strip() in ctx.env and k not in NAME_ARGS:
+            args[k] = "$" + v.strip()  # a bare step name means that step's result
+        elif k == "expression" and isinstance(v, str) and names:
+            pat = r"(?<![\w$.])(" + "|".join(map(re.escape, names)) + r")(?![\w(])"
+            args[k] = re.sub(pat, r"$\1", v)
     for k, v in list(args.items()):
         if isinstance(v, str) and v.startswith("$") and v[1:].split(".")[0] not in ctx.env:
             base = v[1:].split(".")[0]

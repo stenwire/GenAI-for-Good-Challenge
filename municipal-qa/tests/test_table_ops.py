@@ -338,3 +338,30 @@ def test_cell_lookup_on_a_table_uses_labels(ctx):
     f = facts(run(ctx, "cell_lookup", source_id=A, sheet="x", row="T1", column="made_date"))
     assert f["value"].value == "2018-04-20"
     assert f["value"].locators[0].text == "reference=T1, column made_date"
+
+
+def test_lookup_falls_back_to_unambiguous_readings(tmp_path, monkeypatch):
+    monkeypatch.setenv("MQA_DATA_DIR", str(tmp_path))
+    (tmp_path / "areas.csv").write_text(
+        "id,name,region,count\nZX_51f0e2a7-cccc,West dock survey,CÔTE-NORD,4\n"
+        "ZX_61aa,Hill fields survey,PRAIRIE,\nZX_71bb,River bend,UPLANDS,x\n"
+    )
+    sid = "SRC_eeeeeeeeeeee"
+    manifest = {sid: _info(sid, tmp_path / "areas.csv")}
+    cfg = load_config(env_file=tmp_path / "none.env").model_copy(
+        update={"artifacts_dir": tmp_path / "artifacts"}
+    )
+    c = ExecContext(ProfileStore(cfg, manifest), Conventions(raw_context=""), [sid])
+
+    def look(key, value):
+        return facts(
+            run(c, "lookup_row", source_id=sid, key_column=key, value=value, columns=["id"])
+        )
+
+    assert "ignoring case and accents" in look("region", "Côte-Nord")["id"].note
+    assert "truncated" in look("id", "ZX_51f0e2a7-...")["id"].note
+    assert look("name", "West dock")["id"].value == "ZX_51f0e2a7-cccc"
+    assert "found in column name" in look("id", "River bend")["id"].note
+    assert not run(c, "lookup_row", source_id=sid, key_column="name", value="survey").ok  # 2 match
+    n = facts(run(c, "aggregate", source_id=sid, column="count", func="count"))
+    assert n["count"].value == 2  # non-blank values, numeric or not

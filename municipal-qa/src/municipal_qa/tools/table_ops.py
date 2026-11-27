@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from decimal import Decimal
 
@@ -121,6 +122,42 @@ def _clause(w: dict) -> dict:
     ):
         op_ = "is_null" if op_ == "=" else "not_null"
     return {**w, "op": op_}
+
+
+def _norm(s) -> str:
+    s = unicodedata.normalize("NFKD", text(s)).encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r"[\s_\-]+", " ", s.casefold()).split())
+
+
+def match_rows(df: pd.DataFrame, column: str, value, others: bool = True):
+    """Rows whose `column` equals `value`; if none, the closest unambiguous reading, with a note:
+    case/accent-insensitive, a value truncated with an ellipsis, a unique containment, or the
+    same value in another column."""
+    v = val(value)
+    exact = apply_where(df, [{"column": column, "op": "=", "value": v}])
+    if len(exact) or not text(v):
+        return exact, None
+    col = df[column].map(_norm)
+    want = _norm(v)
+    hit = df[col == want]
+    if len(hit):
+        return hit, f"matched {column} ignoring case and accents"
+    stem = re.sub(r"(\.\.\.|…)$", "", text(v)).strip()
+    if stem != text(v) and stem:
+        hit = df[col.str.startswith(_norm(stem))]
+        if col[hit.index].nunique() == 1:
+            return hit, f"{text(v)!r} read as a truncated {column} value"
+    distinct = {c for c in col.unique() if c and (want in c or c in want)}
+    if len(distinct) == 1:
+        return df[col.isin(distinct)], f"{text(v)!r} matched the only {column} value containing it"
+    if others:
+        for c in df.columns:
+            if c in (column, "geometry"):
+                continue
+            hit = df[df[c].map(_norm) == want]
+            if len(hit):
+                return hit, f"{text(v)!r} found in column {c}, not {column}"
+    return exact, None
 
 
 def apply_where(df: pd.DataFrame, where: list | None) -> pd.DataFrame:
@@ -622,6 +659,13 @@ def _agg(pairs: list[tuple[object, Decimal]], func: str) -> tuple[Decimal, objec
 )
 def aggregate(ctx, source_id, column, func, table=None, where=None, unit=None, key_column=None):
     df = _frame(ctx, source_id, table, where, column, key_column)
+    if func == "count":  # counting needs values, not numbers
+        n = int((~df[column].map(is_null)).sum())
+        loc = [column_loc(ctx, source_id, table, column)]
+        claim = (
+            f"{n:,} non-blank {column} values in {scope(ctx, source_id, table)}{where_text(where)}"
+        )
+        return ok("aggregate", {}, [count_fact("count", n, "records", claim, loc)])
     pairs, blanks, other = numbers(df[column])
     d, at = _agg(pairs, func)
     sc = scope(ctx, source_id, table)
@@ -750,9 +794,7 @@ def top_n(
 )
 def lookup_row(ctx, source_id, key_column, value, table=None, columns=None):
     v = val(value)
-    df = _frame(
-        ctx, source_id, table, [{"column": key_column, "op": "=", "value": v}], key_column, columns
-    )
+    df, how = match_rows(ctx.frame(source_id, table, [key_column, *(columns or [])]), key_column, v)
     if df.empty:
         sample = ", ".join(ctx.frame(source_id, table, [key_column])[key_column].map(text).head(5))
         raise OpError(f"no row with {key_column} = {v!r}; example values: {sample}")
@@ -766,6 +808,9 @@ def lookup_row(ctx, source_id, key_column, value, table=None, columns=None):
                     c, row[c], f"{key_column}={text(v)} has {c} {text(row[c]) or 'blank'}", [loc]
                 )
             )
+    if how:
+        for f in facts:
+            f.note = "; ".join(x for x in [f.note, how] if x)
     note = f"{len(df)} rows match" if len(df) > 1 else None
     if note:
         facts.insert(

@@ -53,9 +53,13 @@ def _examples() -> tuple[dict, ...]:
     return tuple(json.loads(EXAMPLES.read_text("utf-8")))
 
 
-def examples_for(qtype: str, exclude_id: str | None, n: int = 2) -> str:
-    """Same qtype first, then any; never the question being answered."""
+def examples_for(qtype: str, exclude_id: str | None, n: int = 2, kinds=None) -> str:
+    """Examples on the question's kinds of source first (a workbook example teaches sheet labels
+    that do not exist in a CSV), then same qtype; never the question being answered."""
     pool = [e for e in _examples() if e["id"] != exclude_id]
+    if kinds:
+        fits = [e for e in pool if set(e.get("kinds", [])) <= set(kinds)]
+        pool = fits or [e for e in pool if "workbook" not in e.get("kinds", [])] or pool
     pick = ([e for e in pool if e["qtype"] == qtype] + [e for e in pool if e["qtype"] != qtype])[:n]
     return "\n\n".join(
         f"Question: {e['question']}\nPlan: " + json.dumps({"steps": e["steps"]}, ensure_ascii=False)
@@ -82,7 +86,7 @@ def _sources_for(op: str, group: str, profiles) -> list[str]:
     if op in WORKBOOK_OPS:
         return [sid(p) for p in profiles if p.kind == "workbook"]
     if op == "cell_lookup":
-        return [sid(p) for p in profiles if p.tables]
+        return [sid(p) for p in profiles if p.kind == "workbook"]
     for kind, names in KIND_OPS.items():
         if op in names:
             return [sid(p) for p in profiles if p.kind == kind]
@@ -275,7 +279,7 @@ def plan(q: Question, r: Route, conv: Conventions, profiles_text: str, client, b
     prompt = render_prompt(
         "plan",
         ops=registry.ops_menu(ops),
-        examples=examples_for(r.qtype.value, q.id),
+        examples=examples_for(r.qtype.value, q.id, kinds={p.kind for p in profiles or []}),
         profiles=profiles_text,
         conventions=conventions_text(conv),
         qtype=r.qtype.value,

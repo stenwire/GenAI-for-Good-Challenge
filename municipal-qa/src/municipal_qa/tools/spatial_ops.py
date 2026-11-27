@@ -18,6 +18,7 @@ from municipal_qa.tools.table_ops import (
     WHERE,
     apply_where,
     count_fact,
+    match_rows,
     num_fact,
     ok,
     scope,
@@ -52,9 +53,11 @@ def _geo(ctx: ExecContext, sid: str, table: str | None, source_crs: str | None =
 
 def _select(ctx, sid, table, where=None, key_column=None, value=None):
     gdf, notes = _geo(ctx, sid, table)
-    if key_column is not None and value is not None:
-        where = [*(where or []), {"column": key_column, "op": "=", "value": val(value)}]
     sel = apply_where(gdf, where)
+    if key_column is not None and value is not None:
+        sel, how = match_rows(sel, key_column, value)
+        notes = [*notes, how] if how else notes
+        where = [*(where or []), {"column": key_column, "op": "=", "value": val(value)}]
     if sel.empty:
         raise OpError(f"no features in {scope(ctx, sid, table)}{where_text(where)}")
     return sel, where, notes

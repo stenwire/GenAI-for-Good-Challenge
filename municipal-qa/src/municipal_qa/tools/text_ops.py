@@ -67,9 +67,15 @@ def get_definition(ctx, term, source_id=None):
     docs = [p for p in exact if p.kind in DOC_KINDS] + [p for p in exact if p.kind not in DOC_KINDS]
     if not docs:
         docs = [p for sid in sids for p in r.items(sid) if pat.search(p.text)][:3]
+    note = None
+    if not docs:
+        docs = [p for p in pool if p.kind in DOC_KINDS][:3] or pool[:3]
+        note = f"no passage uses the exact term {term!r}; closest passages"
     if not docs:
         raise OpError(f"no passage mentions {term!r}")
     facts = [_fact(f"definition{i + 1}", p) for i, p in enumerate(docs[:3])]
+    for f in facts:
+        f.note = note
     return ok("get_definition", {}, facts)
 
 

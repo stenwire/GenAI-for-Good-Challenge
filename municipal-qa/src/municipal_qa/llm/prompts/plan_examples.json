@@ -33,6 +33,9 @@
     },
     "save_as": "pct"
    }
+  ],
+  "kinds": [
+   "workbook"
   ]
  },
  {
@@ -71,6 +74,9 @@
     },
     "save_as": "change"
    }
+  ],
+  "kinds": [
+   "workbook"
   ]
  },
  {
@@ -108,6 +114,9 @@
     },
     "save_as": "share"
    }
+  ],
+  "kinds": [
+   "workbook"
   ]
  },
  {
@@ -122,6 +131,9 @@
     },
     "save_as": "n"
    }
+  ],
+  "kinds": [
+   "table"
   ]
  },
  {
@@ -147,6 +159,9 @@
     },
     "save_as": "pct"
    }
+  ],
+  "kinds": [
+   "table"
   ]
  },
  {
@@ -165,6 +180,9 @@
     },
     "save_as": "area"
    }
+  ],
+  "kinds": [
+   "vector"
   ]
  },
  {
@@ -193,6 +211,9 @@
     },
     "save_as": "days"
    }
+  ],
+  "kinds": [
+   "table"
   ]
  },
  {
@@ -210,6 +231,10 @@
     },
     "save_as": "cmp"
    }
+  ],
+  "kinds": [
+   "table",
+   "vector"
   ]
  }
 ]
