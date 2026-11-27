@@ -423,10 +423,17 @@ def space_geometry(m: IfcModel, i: int) -> dict:
         world_pts = np.vstack([_apply(world, ring) for ring in foot])
         source = "FootPrint representation"
     elif body:
-        rings = [_apply(world, r)[:, :2] for r in body]
-        local = shapely.union_all([shapely.Polygon(r).buffer(0) for r in rings if len(r) >= 3])
+        polys = [shapely.Polygon(_apply(world, r)[:, :2]) for r in body if len(r) >= 3]
+        flat = [p for p in polys if p.area > 1e-9]  # vertical faces project to zero area
+        keep = [p for p in flat if p.is_valid]
+        if not keep:
+            raise ValueError(f"#{i} body has no plan-projectable faces")
+        local = shapely.union_all(keep)
         world_pts = np.vstack([_apply(world, r) for r in body])
-        source = "Body representation projected to plan"
+        skipped = len(flat) - len(keep)
+        source = "Body representation projected to plan" + (
+            f" ({skipped} self-intersecting faces left out, not repaired)" if skipped else ""
+        )
     else:
         raise ValueError(f"#{i} has no FootPrint or Body geometry")
     bz = np.vstack([_apply(world, r) for r in body]) if body else world_pts

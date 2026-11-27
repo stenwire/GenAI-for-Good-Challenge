@@ -88,3 +88,53 @@ def test_ifc_footprint_area_op_facts_and_locators(ctx):
     bad = run_step(Step(op="ifc_footprint_area", args={"source_id": c.source_ids[0], "name": "9"},
                         save_as="z"), {}, c)  # fmt: skip
     assert not bad.ok and "names: ['101']" in bad.error
+
+
+BODY_ONLY = """ISO-10303-21;
+HEADER;FILE_SCHEMA(('IFC2X3'));ENDSEC;
+DATA;
+#1= IFCPROJECT('p',$,'P',$,$,$,$,$,#2);
+#2= IFCUNITASSIGNMENT((#3));
+#3= IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#10= IFCCARTESIANPOINT((0.,0.,0.));
+#11= IFCAXIS2PLACEMENT3D(#10,$,$);
+#12= IFCLOCALPLACEMENT($,#11);
+#20= IFCCARTESIANPOINT((0.,0.));
+#21= IFCAXIS2PLACEMENT2D(#20,$);
+#22= IFCRECTANGLEPROFILEDEF(.AREA.,$,#21,3000.,2000.);
+#23= IFCDIRECTION((0.,0.,1.));
+#24= IFCEXTRUDEDAREASOLID(#22,#11,#23,2500.);
+#30= IFCCARTESIANPOINT((5000.,0.,0.));
+#31= IFCCARTESIANPOINT((6000.,0.,0.));
+#32= IFCCARTESIANPOINT((6000.,0.,2500.));
+#33= IFCCARTESIANPOINT((5000.,0.,2500.));
+#34= IFCPOLYLOOP((#30,#31,#32,#33));
+#35= IFCFACEOUTERBOUND(#34,.T.);
+#36= IFCFACE((#35));
+#60= IFCCARTESIANPOINT((10000.,0.,0.));
+#61= IFCCARTESIANPOINT((14000.,3000.,0.));
+#62= IFCCARTESIANPOINT((14000.,0.,0.));
+#63= IFCCARTESIANPOINT((10000.,1000.,0.));
+#64= IFCPOLYLOOP((#60,#61,#62,#63));
+#65= IFCFACEOUTERBOUND(#64,.T.);
+#66= IFCFACE((#65));
+#37= IFCCLOSEDSHELL((#36,#66));
+#38= IFCFACETEDBREP(#37);
+#40= IFCSHAPEREPRESENTATION(#99,'Body','SweptSolid',(#24,#38));
+#41= IFCPRODUCTDEFINITIONSHAPE($,$,(#40));
+#50= IFCSPACE('g',$,'7',$,$,#12,#41,'STORE',.ELEMENT.,.INTERNAL.,$);
+ENDSEC;
+END-ISO-10303-21;
+"""
+
+
+def test_body_only_space_footprint_is_projected_without_repair(tmp_path):
+    path = tmp_path / "body.ifc"
+    path.write_text(BODY_ONLY, encoding="latin-1")
+    g = space_geometry(load_model(path), 50)
+    # 3 m x 2 m extrusion; the vertical wall face has zero plan area; the bowtie face is left
+    # out as published rather than repaired
+    assert g["footprint_m2"] == pytest.approx(6.0)
+    assert g["source"] == ("Body representation projected to plan (1 self-intersecting faces "
+                           "left out, not repaired)")  # fmt: skip
+    assert (g["z_min_m"], g["z_max_m"]) == pytest.approx((0.0, 2.5))
