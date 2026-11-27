@@ -18,11 +18,14 @@ def _fake(caps):
     seen = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
+        body = json.loads(request.content) if request.content else {}
         seen.append((request.url.path, body))
         if request.url.path == "/api/show":
             info = {"general.architecture": "bert", "general.parameter_count": 277451520}
             return httpx.Response(200, json={"capabilities": caps, "model_info": info})
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "granite-embedding:278m",
+                                                         "digest": "1a37"}]})  # fmt: skip
         if request.url.path == "/api/embed":
             return httpx.Response(
                 200, json={"embeddings": [[float(len(t)), 1.0] for t in body["input"]]}
@@ -43,6 +46,7 @@ def test_embed_batches_and_uses_no_question_budget(cfg):
     client = LLMClient(cfg, transport=httpx.MockTransport(handler))
     budget = QuestionBudget()
     vecs = client.embed(["a", "bb", "ccc"])
+    assert client.check_embedder()["digest"] == "1a37"
     assert vecs == [[1.0, 1.0], [2.0, 1.0], [3.0, 1.0]]
     embeds = [b for p, b in seen if p == "/api/embed"]
     assert [b["input"] for b in embeds] == [["a", "bb"], ["ccc"]]

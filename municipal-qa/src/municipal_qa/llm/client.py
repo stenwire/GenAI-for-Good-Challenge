@@ -97,8 +97,16 @@ class LLMClient:
         if "embedding" not in caps or "completion" in caps:
             raise LLMError(f"{name}: capabilities {caps}; an embedding-only encoder is required")
         info = show.get("model_info") or {}
+        digest = None
+        try:
+            for m in self._http.get("/api/tags").json().get("models", []):
+                if name in (m.get("name"), m.get("model")):
+                    digest = m.get("digest")
+        except (httpx.HTTPError, ValueError):
+            pass
         self._embed_info = {
             "name": name,
+            "digest": digest,
             "architecture": info.get("general.architecture"),
             "parameter_count": info.get("general.parameter_count"),
             "capabilities": caps,

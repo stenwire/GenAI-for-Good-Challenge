@@ -63,6 +63,10 @@ def column_passages(prof: SourceProfile) -> list[Passage]:
     return out
 
 
+class IndexIncomplete(Exception):
+    """The configured embedder has no vectors for some sources a run needs."""
+
+
 class Retriever:
     def __init__(
         self, cfg: Config, profile_store, client=None, passages: PassageStore | None = None
@@ -104,17 +108,24 @@ class Retriever:
         if path.exists():
             vecs = np.load(path)
         elif build and self.client is not None and self.cfg.retrieval.embedding_model:
-            items = self.items(sid)
-            raw = np.asarray(
-                self.client.embed([self._embed_text(sid, p) for p in items]), "float32"
-            )
-            vecs = raw / np.maximum(np.linalg.norm(raw, axis=1, keepdims=True), 1e-12)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp.npy")
-            np.save(tmp, vecs)
-            tmp.replace(path)
+            try:
+                return self._embed_source(sid, path)
+            except Exception as e:  # noqa: BLE001
+                self.dense_error = f"embedding {sid} failed: {type(e).__name__}: {e}"
+                return None
         if vecs is not None and len(vecs) != len(self.items(sid)):
             vecs = None
+        self._vecs[sid] = vecs
+        return vecs
+
+    def _embed_source(self, sid: str, path: Path) -> np.ndarray:
+        items = self.items(sid)
+        raw = np.asarray(self.client.embed([self._embed_text(sid, p) for p in items]), "float32")
+        vecs = raw / np.maximum(np.linalg.norm(raw, axis=1, keepdims=True), 1e-12)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp.npy")
+        np.save(tmp, vecs)
+        tmp.replace(path)
         self._vecs[sid] = vecs
         return vecs
 
@@ -136,12 +147,38 @@ class Retriever:
             texts = [f"{self.manifest[p.source_id].original_file} {p.text}" for p in corpus]
             bm = bm25s.BM25()
             bm.index(_tokens(texts), show_progress=False)
-            vecs = [self.vectors(sid) for sid in source_ids]
-            mat = np.vstack(vecs) if vecs and all(v is not None for v in vecs) else None
+            dim = next((v.shape[1] for s in source_ids if (v := self.vectors(s)) is not None), None)
+            mat = None
+            if dim is not None:
+                # Sources without vectors get zero rows: dense ranks only what was embedded.
+                blocks = []
+                for s in source_ids:
+                    v = self.vectors(s)
+                    blocks.append(v if v is not None else np.zeros((len(self.items(s)), dim), "f4"))
+                mat = np.vstack(blocks)
             if len(self._bm25) > 64:
                 self._bm25.pop(next(iter(self._bm25)))
             self._bm25[source_ids] = (corpus, bm, mat)
         return self._bm25[source_ids]
+
+    def coverage(self, source_ids: list[str]) -> tuple[int, list[str]]:
+        """(sources with vectors at the current key, the source IDs still missing)."""
+        missing = [s for s in dict.fromkeys(source_ids) if self.vectors(s) is None]
+        return len(set(source_ids)) - len(missing), missing
+
+    def ensure(self, source_ids: list[str]) -> dict:
+        """Embed any missing sources; raise IndexIncomplete if some still have no vectors."""
+        _, missing = self.coverage(source_ids)
+        for sid in missing:
+            self._vecs.pop(sid, None)
+            self.vectors(sid, build=True)
+        have, still = self.coverage(source_ids)
+        info = {"index_code": _index_code(), "sources": len(set(source_ids)),
+                "with_vectors": have, "built_now": len(missing) - len(still)}  # fmt: skip
+        if still:
+            raise IndexIncomplete(f"{len(still)} sources have no vectors (e.g. {still[:3]}); "
+                                  f"{self.dense_error or 'run mqa index'}")  # fmt: skip
+        return info
 
     def _query_vector(self, query: str) -> np.ndarray | None:
         if self.client is None or not self.cfg.retrieval.embedding_model:

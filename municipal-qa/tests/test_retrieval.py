@@ -162,3 +162,31 @@ def test_markers_are_tokens_and_exact_terms_outrank_word_overlap(env):
     q = "What does [z] mean for bus journeys per year ending March?"
     hits = r.search(q, [GUIDE, OTHER], k=2)
     assert "[z] = not applicable" in hits[0].text and "Bus journeys" in hits[1].text
+
+
+def test_dense_still_used_when_only_some_sources_have_vectors(env):
+    cfg, store = env
+    r = Retriever(cfg, store, FakeEncoder())
+    r.vectors(GUIDE, build=True)  # DATA and OTHER stay without vectors
+    hits = r.search("When was the tree planted, unlike journeys?", [GUIDE, DATA, OTHER], k=3)
+    assert any("Pflanzjahr ist das Jahr" in h.text for h in hits)  # found by the dense side
+    assert r.coverage([GUIDE, DATA, OTHER]) == (1, [DATA, OTHER])
+
+
+def test_ensure_embeds_missing_and_stale_sources_and_fails_loudly(env):
+    from municipal_qa.retrieval.index import IndexIncomplete
+
+    cfg, store = env
+    enc = FakeEncoder()
+    info = Retriever(cfg, store, enc).ensure([GUIDE, DATA, OTHER])
+    assert (info["sources"], info["with_vectors"], info["built_now"]) == (3, 3, 3)
+    assert Retriever(cfg, store, enc).ensure([GUIDE, DATA])["built_now"] == 0
+    store.manifest[DATA] = store.manifest[DATA].model_copy(update={"sha256": "edited"})
+    stale = Retriever(cfg, store, None)
+    assert stale.coverage([GUIDE, DATA]) == (1, [DATA])  # a changed key is reported, not hidden
+    with pytest.raises(IndexIncomplete, match="1 sources have no vectors"):
+        stale.ensure([GUIDE, DATA])
+    down = Retriever(cfg, store, FakeEncoder(fail=True))
+    with pytest.raises(IndexIncomplete, match="encoder down"):
+        down.ensure([DATA])
+    assert Retriever(cfg, store, enc).ensure([DATA])["built_now"] == 1

@@ -171,9 +171,25 @@ def run(
         typer.echo(f"FAILED model check: {e}", err=True)
         raise typer.Exit(code=1) from e
     deps = Deps(cfg, load_manifest(cfg), client, cache_dir=cfg.artifacts_dir / "passages")
+    retrieval = {"embedder": None}
+    if deps.retriever is not None and cfg.retrieval.embedding_model:
+        from municipal_qa.retrieval.index import IndexIncomplete
+
+        try:
+            retrieval = {"embedder": client.check_embedder()}
+            needed = sorted({s for q in questions for s in q.source_ids})
+            retrieval |= deps.retriever.ensure(needed)
+        except (LLMError, IndexIncomplete) as e:
+            typer.echo(f"FAILED retrieval index: {e}", err=True)
+            raise typer.Exit(code=1) from e
+        typer.echo(
+            f"index: {retrieval['with_vectors']}/{retrieval['sources']} sources with vectors "
+            f"({retrieval['built_now']} embedded now), key {retrieval['index_code']}"
+        )
     run_dir.mkdir(parents=True, exist_ok=bool(resume))
     start = dt.datetime.now().isoformat(timespec="seconds")
-    runner.write_manifest(run_dir, cfg, split, model, {"started": start, "status": "running"})
+    extra = {"started": start, "status": "running", "retrieval": retrieval}
+    runner.write_manifest(run_dir, cfg, split, model, extra)
     t0 = time.perf_counter()
 
     def progress(i: int, n: int, rec) -> None:
