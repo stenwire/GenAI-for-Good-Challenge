@@ -120,18 +120,19 @@ def _compose(q: Question, passages: list[Passage], deps: Deps, budget: QuestionB
 
 def answer_question(q: Question, deps: Deps) -> AnswerRecord:
     """Never raises and never returns a blank answer (plan §6.10)."""
+    # One budget for the question: the fallback continues the planner path's count.
+    budget = QuestionBudget(deps.cfg.budget.max_calls, deps.cfg.budget.max_generated_tokens)
     if deps.cfg.pipeline.mode == "planner":
         try:
-            return _answer_planned(q, deps)
+            return _answer_planned(q, deps, budget)
         except Exception as e:  # noqa: BLE001
-            rec = _answer_baseline(q, deps)
+            rec = _answer_baseline(q, deps, budget)
             rec.error = "; ".join(x for x in [f"planner: {type(e).__name__}: {e}", rec.error] if x)
             return rec
-    return _answer_baseline(q, deps)
+    return _answer_baseline(q, deps, budget)
 
 
-def _answer_baseline(q: Question, deps: Deps) -> AnswerRecord:
-    budget = QuestionBudget(deps.cfg.budget.max_calls, deps.cfg.budget.max_generated_tokens)
+def _answer_baseline(q: Question, deps: Deps, budget: QuestionBudget) -> AnswerRecord:
     passages: list[Passage] = []
     errors: list[str] = []
     try:
@@ -211,13 +212,12 @@ def _compose_planned(q, route, conv, pairs, passages, deps, budget) -> str:
     return clean_answer(text)
 
 
-def _answer_planned(q: Question, deps: Deps) -> AnswerRecord:
+def _answer_planned(q: Question, deps: Deps, budget: QuestionBudget) -> AnswerRecord:
     from municipal_qa.pipeline import executor, planner, router, templates
     from municipal_qa.profiling.profile import render_profiles
     from municipal_qa.tools.registry import ExecContext
 
     cfg = deps.cfg
-    budget = QuestionBudget(cfg.budget.max_calls, cfg.budget.max_generated_tokens)
     errors: list[str] = []
     conv = parse_conventions(q.context, q.question)
     profiles = deps.profiles.get_many(q.source_ids)

@@ -268,3 +268,20 @@ def test_parse_plan_makes_step_names_identifiers():
     p = planner.parse_plan(text)
     assert [s.save_as for s in p.steps] == ["tpo_groups_info", "s2_2x"]
     assert p.steps[1].args["expression"] == "$tpo_groups_info * 2"
+
+
+def test_calls_before_a_planner_exception_stay_in_the_record(env, monkeypatch):
+    cfg, manifest = env
+    from municipal_qa.pipeline import executor
+
+    def boom(*a, **k):
+        raise RuntimeError("executor crashed")
+
+    monkeypatch.setattr(executor, "execute", boom)
+    plan = {"steps": [{"op": "count_rows", "save_as": "n", "args": {"source_id": TABLE}}]}
+    s = Script(route=ROUTE_LOOKUP, plan=plan, compose="2478.")
+    rec = answer_question(_q("What is London's revenue per row?"), _deps(cfg, manifest, s))
+    assert [k for k, _ in s.seen] == ["route", "plan", "other"]  # baseline compose prompt
+    assert rec.total_calls == 3 and len(rec.calls) == 3
+    assert [c.purpose for c in rec.calls] == ["route", "plan", "compose"]
+    assert rec.error.startswith("planner: RuntimeError: executor crashed")
