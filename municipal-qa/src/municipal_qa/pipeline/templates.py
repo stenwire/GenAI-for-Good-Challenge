@@ -120,9 +120,25 @@ GENERIC = {"percentage", "percent", "number", "total", "year", "years", "value",
            "year ending march", "count", "units", "notes"}  # fmt: skip
 
 
-CALC_WORDS = {"percentage", "percent", "total", "share", "change", "changed", "compare",
-              "compared", "difference", "increase", "decrease", "rise", "fall", "average",
-              "highest", "lowest", "proportion"}  # describe the calculation, not the table
+CALC_WORDS = {
+    "percentage",
+    "percent",
+    "total",
+    "share",
+    "change",
+    "changed",
+    "compare",
+    "compared",
+    "difference",
+    "increase",
+    "decrease",
+    "rise",
+    "fall",
+    "average",
+    "highest",
+    "lowest",
+    "proportion",
+}  # describe the calculation, not the table
 
 
 def _specific(labels):
