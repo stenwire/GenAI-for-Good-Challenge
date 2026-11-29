@@ -143,3 +143,11 @@ def test_train_0b7af6de_and_1d78cef6(data_cfg):
     assert (
         d["days"].value == 35 and d["days"].locators[0].text == "reference=TPO453, column made_date"
     )
+
+
+def test_facts_from_typed_numbers_are_marked():
+    f = run(_ctx(), "compare_values", a=10, b=8)
+    assert all(x.note and "not read from a source" in x.note for x in f.values())
+    env = _saved("a", 1, "1")
+    g = run(_ctx(), "calc", env, expression="$a + 1")["value"]
+    assert g.locators and not (g.note or "").startswith("computed only")

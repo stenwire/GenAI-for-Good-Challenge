@@ -271,6 +271,13 @@ def _check_columns(v: Any, cols: list[str], sid: str, table: str) -> Any:
     raise OpError(f"no column {v!r} in {sid} table {table}; columns: {shown}")
 
 
+LITERAL_NOTE = "computed only from numbers written in the plan, not read from a source"
+
+
+def spec_group(name: str) -> str | None:
+    return _OPS[name].group if name in _OPS else None
+
+
 def run_step(step: Step, env: dict[str, ToolResult], ctx: ExecContext) -> ToolResult:
     t0 = time.perf_counter()
     ctx.env = env
@@ -282,6 +289,10 @@ def run_step(step: Step, env: dict[str, ToolResult], ctx: ExecContext) -> ToolRe
         res = ToolResult(ok=False, op=step.op, args=step.args, error=str(e))
     except Exception as e:  # noqa: BLE001
         res = ToolResult(ok=False, op=step.op, args=step.args, error=f"{type(e).__name__}: {e}")
+    if res.ok and spec_group(step.op) == "calc":
+        for f in res.facts:
+            if not f.locators:  # inputs were numbers typed in the plan, not values from a source
+                f.note = "; ".join(x for x in [f.note, LITERAL_NOTE] if x)
     if res.preview and len(res.preview) > PREVIEW_CHARS:
         res.preview = res.preview[: PREVIEW_CHARS - 1] + "…"
     res.args = {k: v.display if isinstance(v, Fact) else v for k, v in step.args.items()}
