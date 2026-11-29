@@ -147,7 +147,9 @@ def match_rows(df: pd.DataFrame, column: str, value, others: bool = True):
         hit = df[col.str.startswith(_norm(stem))]
         if col[hit.index].nunique() == 1:
             return hit, f"{text(v)!r} read as a truncated {column} value"
-    distinct = {c for c in col.unique() if c and (want in c or c in want)}
+    # Only the request as a shorter form of one stored value: "North quay" for
+    # "North quay study". A stored value inside the request ("A" in "A1") is no match.
+    distinct = {c for c in col.unique() if c and want in c and len(want) >= max(4, len(c) / 2)}
     if len(distinct) == 1:
         return df[col.isin(distinct)], f"{text(v)!r} matched the only {column} value containing it"
     if others:

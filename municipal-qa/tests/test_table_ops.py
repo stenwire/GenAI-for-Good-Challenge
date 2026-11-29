@@ -2,6 +2,7 @@ import json
 import sqlite3
 
 import openpyxl
+import pandas as pd
 import pytest
 
 import municipal_qa.readers  # noqa: F401
@@ -365,3 +366,16 @@ def test_lookup_falls_back_to_unambiguous_readings(tmp_path, monkeypatch):
     assert not run(c, "lookup_row", source_id=sid, key_column="name", value="survey").ok  # 2 match
     n = facts(run(c, "aggregate", source_id=sid, column="count", func="count"))
     assert n["count"].value == 2  # non-blank values, numeric or not
+
+
+def test_containment_never_returns_a_different_record():
+    from municipal_qa.tools.table_ops import match_rows
+
+    df = pd.DataFrame({"code": ["A", "B", "C"], "name": ["Alpha", "Beta", "Gamma"]})
+    for asked in ["A1", "Zone A", "Bx", "Alp..."]:
+        hit, how = match_rows(df, "code", asked)
+        assert hit.empty and how is None, (asked, hit["code"].tolist())
+    names = pd.DataFrame({"name": ["West dock survey", "Hill fields survey", "Dock"]})
+    hit, how = match_rows(names, "name", "West dock")
+    assert hit["name"].tolist() == ["West dock survey"] and "containing" in how
+    assert match_rows(names, "name", "doc")[0].empty  # shorter than 4 characters
