@@ -302,3 +302,19 @@ def test_bare_step_names_examples_by_kind_and_workbook_only_cell_lookup(env):
     text = planner.examples_for("compare", None, kinds={"table", "document"})
     assert "cell_lookup" not in text and "Question:" in text
     assert planner.constrained_args("cell_lookup", store.get_many([GUIDE, TABLE])) is None
+
+
+def test_lookup_value_equal_to_a_step_name_stays_literal(env):
+    cfg, manifest = env
+    from municipal_qa.profiling.profile import ProfileStore
+    from municipal_qa.tools import registry
+
+    registry.load_all()
+    ctx = ExecContext(ProfileStore(cfg, manifest), Conventions(raw_context=""), [GUIDE, TABLE])
+    steps = [Step(op="count_rows", save_as="2025", args={"source_id": TABLE}),
+             Step(op="count_rows", save_as="year", args={"source_id": TABLE}),
+             Step(op="lookup_row", save_as="row", args={"source_id": TABLE, "key_column": "year",
+                  "value": "year", "columns": ["london"]})]  # fmt: skip
+    ex = execute(Plan(steps=steps), ctx)
+    assert ex.steps[2].args["value"] == "year"  # not rewritten to "$year"
+    assert not ex.results[2].ok and "no row with year = 'year'" in ex.results[2].error

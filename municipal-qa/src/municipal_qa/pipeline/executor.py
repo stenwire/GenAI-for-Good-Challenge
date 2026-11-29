@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from municipal_qa.schema import Plan, Step, ToolResult
-from municipal_qa.tools.registry import ExecContext, run_step
+from municipal_qa.tools.registry import ExecContext, run_step, spec_group
 
 SOURCE_KEYS = ("source_id", "source_a", "source_b", "mask_source")
 NAME_ARGS = {"label", "label_a", "label_b", "unit", "text", "term", "query", "heading", "sheet",
@@ -110,10 +110,11 @@ def normalise(step: Step, ctx: ExecContext) -> Step:
         args["ref"] = cell.replace("$", "")
         args.setdefault("sheet", sheet.strip("'"))
     names = [n for n in ctx.env if n.isidentifier()]
+    calc = spec_group(step.op) == "calc"  # elsewhere a bare word is a literal value
     for k, v in list(args.items()):
-        if isinstance(v, str) and v.strip() in ctx.env and k not in NAME_ARGS:
+        if calc and isinstance(v, str) and v.strip() in ctx.env and k not in NAME_ARGS:
             args[k] = "$" + v.strip()  # a bare step name means that step's result
-        elif k == "expression" and isinstance(v, str) and names:
+        elif calc and k == "expression" and isinstance(v, str) and names:
             pat = r"(?<![\w$.])(" + "|".join(map(re.escape, names)) + r")(?![\w(])"
             args[k] = re.sub(pat, r"$\1", v)
     for k, v in list(args.items()):
