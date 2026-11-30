@@ -142,19 +142,26 @@ def run(
     limit: Annotated[int | None, typer.Option(help="Answer only the first N questions.")] = None,
     ids: Annotated[str | None, typer.Option(help="Comma-separated question IDs.")] = None,
     resume: Annotated[str | None, typer.Option(help="Run ID to resume.")] = None,
+    mode: Annotated[
+        str | None, typer.Option(help="planner or baseline (M1); default from config.")
+    ] = None,
 ) -> None:
     """Answer questions and write artifacts/runs/<run_id>/."""
     import datetime as dt
     import time
 
-    from municipal_qa.config import load_config
+    from municipal_qa.config import ConfigError, load_config
     from municipal_qa.data.manifest import load_manifest
     from municipal_qa.data.questions import load_questions
     from municipal_qa.llm.client import LLMClient, LLMError
     from municipal_qa.pipeline import run as runner
     from municipal_qa.pipeline.answer import Deps, answer_question
 
-    cfg = load_config()
+    try:
+        cfg = load_config(overrides={"pipeline": {"mode": mode}} if mode else None)
+    except ConfigError as e:
+        typer.echo(f"bad --mode {mode!r}: use planner or baseline", err=True)
+        raise typer.Exit(code=1) from e
     run_id = resume or runner.new_run_id()
     run_dir = cfg.artifacts_dir / "runs" / run_id
     if resume and not run_dir.exists():

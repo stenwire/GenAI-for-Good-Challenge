@@ -34,3 +34,10 @@ def test_run_accepts_plan_options():
     result = runner.invoke(app, ["run", "--help"])
     for opt in ["--split", "--limit", "--ids", "--resume"]:
         assert opt in result.output
+
+
+def test_run_mode_is_validated(monkeypatch, tmp_path):
+    monkeypatch.setenv("MQA_DATA_DIR", str(tmp_path))
+    result = runner.invoke(app, ["run", "--mode", "fast", "--limit", "1"])
+    assert result.exit_code == 1 and "use planner or baseline" in result.output
+    assert "--mode" in runner.invoke(app, ["run", "--help"]).output
