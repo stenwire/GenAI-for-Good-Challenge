@@ -205,6 +205,11 @@ def _answer_planned(q: Question, deps: Deps, budget: QuestionBudget) -> AnswerRe
             fallback = not answer
             if answer:
                 answer = _verified(answer, shown, route, facts, deps, budget, errors)
+            if answer and composer.asks_yes_no(q.question):
+                try:
+                    answer = composer.with_verdict(answer, q.question, deps.client, budget)
+                except Exception as e:  # noqa: BLE001
+                    errors.append(f"verdict: {type(e).__name__}: {e}")
         except Exception as e:  # noqa: BLE001
             errors.append(f"compose: {type(e).__name__}: {e}")
     if not answer and facts:

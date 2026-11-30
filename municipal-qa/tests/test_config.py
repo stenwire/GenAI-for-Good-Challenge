@@ -51,6 +51,7 @@ def test_defaults_match_plan(monkeypatch, no_env):
         "repair": 700,
         "compose": 600,
         "rewrite": 600,
+        "verdict": 20,  # T-311, D-061
     }
     assert (cfg.budget.max_calls, cfg.budget.max_generated_tokens) == (15, 12000)
     assert cfg.retrieval.k_final == 8

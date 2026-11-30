@@ -54,15 +54,15 @@ class Script:
     """Fake Ollama: replies by prompt kind; records every /api/chat purpose."""
 
     def __init__(self, route=None, plan=None, repair=None, compose="2478 is the 2025 figure.",
-                 rewrite=None):  # fmt: skip
+                 rewrite=None, verdict=None):  # fmt: skip
         self.replies = {"route": route, "plan": plan, "repair": repair, "compose": compose,
-                        "rewrite": rewrite}  # fmt: skip
+                        "rewrite": rewrite, "verdict": verdict}  # fmt: skip
         self.seen = []
 
     def kind(self, prompt):
         heads = (("route", "You classify"), ("plan", "You plan tool calls"),
                  ("repair", "A tool call failed"), ("compose", "You write the final"),
-                 ("rewrite", "You correct a draft"))  # fmt: skip
+                 ("rewrite", "You correct a draft"), ("verdict", "Decide whether"))  # fmt: skip
         for k, head in heads:
             if prompt.startswith(head):
                 return k
@@ -139,9 +139,11 @@ def test_semantics_with_docs_skips_planning(env):
     cfg, manifest = env
     route = {"qtype": "semantics", "sub_questions": [{"text": "meaning of [z]", "expects": "text"}],
              "primary_source_ids": [GUIDE], "premise_to_check": "[z] is zero"}  # fmt: skip
-    s = Script(route=route, compose="No. [z] means not applicable, not zero.")
+    s = Script(route=route, compose="Yes. [z] means not applicable, not zero.",
+               verdict={"verdict": "no"})  # fmt: skip
     rec = answer_question(_q("What does [z] mean? Is it zero?"), _deps(cfg, manifest, s))
-    assert [k for k, _ in s.seen] == ["route", "compose"] and rec.plan is None
+    assert [k for k, _ in s.seen] == ["route", "compose", "verdict"] and rec.plan is None
+    assert rec.answer == "No. [z] means not applicable, not zero." and rec.error is None
     assert rec.evidence[0].startswith(f"{GUIDE} | ")
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from municipal_qa.llm.budget import QuestionBudget
@@ -25,6 +26,13 @@ _ASKS_YES_NO = re.compile(
     re.I,
 )
 _VERDICT = re.compile(r"^(?:Yes|No)[.,]\s+(?=\S)")
+_AUX = r"(?:is|are|does|do|did|has|have|had|can|could|was|were|should|will|would|must|may)"
+_YES_NO_SENTENCE = re.compile(rf"^(?:[^,?]{{0,120}},\s*)?{_AUX}\b", re.I)
+VERDICT_SCHEMA = {
+    "type": "object",
+    "properties": {"verdict": {"type": "string", "enum": ["yes", "no", "unclear"]}},
+    "required": ["verdict"],
+}
 
 
 def _is_item(lines: list[str], i: int) -> bool:
@@ -91,6 +99,22 @@ def drop_unasked_verdict(answer: str, question: str) -> str:
     if _ASKS_YES_NO.search(question):
         return answer
     return _VERDICT.sub("", answer, count=1)
+
+
+def asks_yes_no(question: str) -> bool:
+    """A question sentence opens with an auxiliary verb, possibly after one leading clause."""
+    sentences = re.split(r"(?<=[.?!])\s+", question.strip())
+    return any(s.endswith("?") and _YES_NO_SENTENCE.match(s) for s in sentences)
+
+
+def with_verdict(answer: str, question: str, client: LLMClient, budget: QuestionBudget) -> str:
+    """One short call decides yes or no from the explanation alone, so the verdict cannot
+    contradict the sentences after it; "unclear" leaves the answer as written."""
+    body = _VERDICT.sub("", answer, count=1)
+    prompt = render_prompt("verdict", question=question, explanation=body)
+    text, _ = client.chat([{"role": "user", "content": prompt}], "verdict", budget, VERDICT_SCHEMA)
+    verdict = json.loads(text).get("verdict")
+    return {"yes": f"Yes. {body}", "no": f"No. {body}"}.get(verdict, answer)
 
 
 def _chat(client: LLMClient, prompt: str, purpose: str, budget: QuestionBudget) -> str:

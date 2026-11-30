@@ -168,3 +168,45 @@ def test_unasked_yes_or_no_is_dropped():
               "Check whether the premise holds and is the value zero?"]:  # fmt: skip
         assert d("Yes. It is.", q) == "Yes. It is.", q
     assert d("Yesterday's count is 4.", "What is the count?") == "Yesterday's count is 4."
+
+
+def test_yes_no_questions_are_recognised():
+    from municipal_qa.pipeline.composer import asks_yes_no
+
+    for q in ["Is that right?", "Someone reported zero. Is that right?", "Can I add them?",
+              "Given the CSV, does zone A exist?", "Do the rows add up to the total?"]:  # fmt: skip
+        assert asks_yes_no(q), q
+    for q in ["What does [z] mean?", "How many records, and is that a lot?",
+              "Which file is larger? List both."]:  # fmt: skip
+        assert not asks_yes_no(q), q
+
+
+@pytest.mark.parametrize(
+    ("verdict", "expected"),
+    [("no", "No. The Isles of Scilly are not included."),
+     ("yes", "Yes. The Isles of Scilly are not included."),
+     ("unclear", "Yes. The Isles of Scilly are not included.")],
+)  # fmt: skip
+def test_verdict_comes_from_the_explanation(env, verdict, expected):
+    cfg, manifest = env
+    route = {"qtype": "semantics", "sub_questions": [{"text": "included?", "expects": "yes_no"}],
+             "primary_source_ids": [TABLE]}  # fmt: skip
+    s = Script(route=route, compose="Yes. The Isles of Scilly are not included.",
+               verdict={"verdict": verdict})  # fmt: skip
+    rec = answer_question(_q("Are the Isles of Scilly included?"), _deps(cfg, manifest, s))
+    assert [k for k, _ in s.seen][-1] == "verdict" and rec.answer == expected
+    assert rec.calls[-1].purpose == "verdict" and rec.calls[-1].generated_tokens == 50
+
+
+def test_verdict_failure_keeps_the_answer_and_value_questions_get_no_verdict(env):
+    cfg, manifest = env
+    route = {"qtype": "semantics", "sub_questions": [{"text": "included?", "expects": "yes_no"}],
+             "primary_source_ids": [TABLE]}  # fmt: skip
+    s = Script(route=route, compose="The Isles of Scilly are not included.")  # verdict → HTTP 500
+    rec = answer_question(_q("Are the Isles of Scilly included?"), _deps(cfg, manifest, s))
+    assert rec.answer == "The Isles of Scilly are not included."
+    assert "verdict: LLMError" in rec.error
+    s = Script(route=ROUTE_LOOKUP, plan=PLAN, compose="Yes. Total 7,168.",
+               verdict={"verdict": "no"})  # fmt: skip
+    rec = answer_question(_q("What is the total London revenue?"), _deps(cfg, manifest, s))
+    assert "verdict" not in [k for k, _ in s.seen] and rec.answer == "Total 7,168."

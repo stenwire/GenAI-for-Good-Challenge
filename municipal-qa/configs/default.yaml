@@ -8,7 +8,7 @@ llm:
   options: {temperature: 0, seed: 42, num_ctx: 8192}
   think: false
   keep_alive: 10m
-  num_predict: {route: 400, plan: 700, repair: 700, compose: 600, rewrite: 600}
+  num_predict: {route: 400, plan: 700, repair: 700, compose: 600, rewrite: 600, verdict: 20}
 budget:
   max_calls: 15
   max_generated_tokens: 12000
