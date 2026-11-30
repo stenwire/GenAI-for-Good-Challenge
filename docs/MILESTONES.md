@@ -40,7 +40,7 @@ the reason recorded, when its dev score does not beat the last uploaded run.
 |---|---|---|---|---|---|
 | M0 | Foundation | M1, M2, M6, M7, S1, S2 | 27 Nov 2026 | - | complete |
 | M1 | Baseline Submission | M3, T1, T4, S5 (basic), T3 (≥ 60) | 30 Nov 2026 | M0 | complete |
-| M2 | Tools and Planner | M4, M5, T2, T3 (≥ 90), S3, S4 | 5 Dec 2026 | M1 | awaiting verify |
+| M2 | Tools and Planner | M4, M5, T2, T3 (≥ 90), S3, S4 | 5 Dec 2026 | M1 | complete |
 | M3 | Feature Freeze | S5 (complete), M8 (draft) | 9 Dec 2026 | M2 | not started |
 | M4 | Final Package | M8 | 12 Dec 2026 | M3 | not started |
 
@@ -146,7 +146,7 @@ with JSON-schema-constrained output and repair.
 
 ### Verification
 
-- Verified: no
+- Verified: yes, 2026-11-30 (`docs/VERIFICATION.md`: M2 - Tools and Planner, commit `ee66110`, 0 blockers, PASS; its major T-308 and minors T-309, T-310 queued in M3)
 
 ---
 
