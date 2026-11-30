@@ -59,3 +59,16 @@ def test_importing_the_run_path_loads_no_judge(entry):
     code = f"import sys, {entry}; print(any('judge' in m for m in sys.modules))"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
+
+
+def test_no_test_or_case_id_in_code_config_or_prompts(data_cfg):
+    from municipal_qa.data.questions import load_questions
+
+    test = load_questions(data_cfg, "test")
+    ids = {q.id for q in test} | {q.case_id for q in test}
+    assert len({q.id for q in test}) == 600 and len({q.case_id for q in test}) == 155
+    roots = [PKG, PKG.parents[1] / "configs"]
+    files = [f for r in roots for f in r.rglob("*") if f.suffix in {".py", ".md", ".json", ".yaml"}]
+    assert any(f.suffix == ".md" for f in files) and any(f.suffix == ".yaml" for f in files)
+    hits = {str(f): i for f in files for i in ids if i in f.read_text("utf-8")}
+    assert hits == {}
