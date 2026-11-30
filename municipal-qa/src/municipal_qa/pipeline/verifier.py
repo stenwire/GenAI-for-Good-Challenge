@@ -10,6 +10,19 @@ from municipal_qa.schema import Fact, Route
 MAX_LISTED = 5
 _NUM = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+_META = re.compile(
+    r"\b(?:given|provided|computed|supplied|available) (?:facts?|excerpts?|data|information)\b"
+    r"|\bthe (?:facts\b|fact\b(?! that)|excerpts?\b|draft\b)|\bexcerpts? \[?\d"
+    r"|\b(?:in|from|by) (?:FACTS|EXCERPTS)\b",
+    re.I,
+)
+_GUESS = re.compile(
+    r"\b(?:it is reasonable to (?:assume|infer)|it can be (?:assumed|inferred)|suggests?|implies"
+    r"|imply|typically|likely|probably|presumably)\b",
+    re.I,
+)
+_UNIVERSAL = re.compile(r"\b(?:all|every|always)\b", re.I)
+_EXAMPLES = re.compile(r"\b(?:such as|including|for example|e\.g\.)", re.I)
 
 # Unit spellings checked next to numeric answers; count-like units ("records") are not checked.
 _UNIT_KEYS = {
@@ -79,8 +92,20 @@ def check(answer: str, shown: dict[str, str], route: Route | None, facts: list[F
         listed = ", ".join(unknown[:MAX_LISTED])
         problems.append(f"These numbers are not in FACTS, EXCERPTS or the QUESTION: {listed}. "
                         "Use only values given there, copied exactly.")  # fmt: skip
-    subs = route.sub_questions if route else []
     sentences = [s for s in _SENTENCE_END.split(answer.strip()) if s.strip()]
+    if m := _META.search(answer):
+        problems.append(
+            f"Do not mention facts, excerpts or a draft ('{m.group(0)}'); state the answer "
+            "in the sources' own terms (file, sheet, cell, column, page)."
+        )
+    guess = _GUESS.search(answer) or next(
+        (_UNIVERSAL.search(s) for s in sentences if _UNIVERSAL.search(s) and _EXAMPLES.search(s)),
+        None,
+    )
+    if guess:
+        problems.append(f"Remove the guess or generalisation ('{guess.group(0)}'); state only what "
+                        "the sources show and say plainly what they do not show.")  # fmt: skip
+    subs = route.sub_questions if route else []
     if len(subs) > 1 and len(sentences) < len(subs):
         parts = "; ".join(f"{i}. {s.text}" for i, s in enumerate(subs, 1))
         problems.append(

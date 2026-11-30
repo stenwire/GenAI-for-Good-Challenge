@@ -139,3 +139,32 @@ def test_evidence_lines_are_clean_deduplicated_and_capped():
     assert len(lines) == evidence.MAX_LINES and len(set(lines)) == len(lines)
     assert lines[0] == f"{TABLE} | row 4 / column x | claim / 0 next"
     assert all(LINE.match(ln) and ln.count(" | ") == 2 and "\n" not in ln for ln in lines)
+
+
+def test_verifier_flags_meta_talk_guesses_and_generalisations():
+    r = _route(("total", "number", None))
+    meta = ["Total 7168, as stated in the fact.", "Total 7168 per the provided data.",
+            "Excerpt [1] gives 3.48 ha.", "The draft is correct: 7168.",
+            "Total 7168 is not in the FACTS or EXCERPTS."]  # fmt: skip
+    for text in meta:
+        probs = verifier.check(text, SHOWN, r, [_fact()])
+        assert len(probs) == 1 and probs[0].startswith("Do not mention facts"), text
+    for text in ["Total 7168; the dates suggest the records are current.",
+                 "Total 7168, likely an underestimate.",
+                 "All orders are recent, such as 7168."]:  # fmt: skip
+        probs = verifier.check(text, SHOWN, r, [_fact()])
+        assert len(probs) == 1 and probs[0].startswith("Remove the guess"), text
+    for ok in ["Total 7168 in revenue.csv, column london.", "Despite the fact that 7168 is large.",
+               "All 7168 records were counted."]:  # fmt: skip
+        assert verifier.check(ok, SHOWN, r, [_fact()]) == [], ok
+
+
+def test_unasked_yes_or_no_is_dropped():
+    from municipal_qa.pipeline.composer import drop_unasked_verdict as d
+
+    assert d("Yes. The area is 3.48 ha.", "What is the area of zone A?") == "The area is 3.48 ha."
+    assert d("No. 6 lack a date.", "How many records lack a date?") == "6 lack a date."
+    for q in ["Is the area above 3 ha?", "Given the CSV, does zone A exist?",
+              "Check whether the premise holds and is the value zero?"]:  # fmt: skip
+        assert d("Yes. It is.", q) == "Yes. It is.", q
+    assert d("Yesterday's count is 4.", "What is the count?") == "Yesterday's count is 4."

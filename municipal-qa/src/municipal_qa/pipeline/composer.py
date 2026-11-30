@@ -19,6 +19,12 @@ EXCERPTS_SHOWN = 6
 _BULLET = re.compile(r"^\s*[-*•+]\s+")
 _NUMBERED = re.compile(r"^\s*\d{1,2}[.)]\s+")
 _BARE_MARKER = re.compile(r"^\s*(?:[-*•+]|\d{1,2}[.)])\s*$")
+_ASKS_YES_NO = re.compile(
+    r"(?:^|[,;:]\s*|\b(?:and|or|if|whether)\s+)(?:is|are|does|do|did|has|have|had|can|could|was"
+    r"|were|should|will|would|must|may)\b",
+    re.I,
+)
+_VERDICT = re.compile(r"^(?:Yes|No)[.,]\s+(?=\S)")
 
 
 def _is_item(lines: list[str], i: int) -> bool:
@@ -63,9 +69,9 @@ def excerpts_text(passages: list[Passage]) -> str:
 
 def facts_text(pairs: list[tuple[str, Fact]]) -> str:
     rows = []
-    for name, f in pairs[:FACT_LINES]:
+    for _, f in pairs[:FACT_LINES]:
         note = f" [{f.note}]" if f.note else ""
-        rows.append(f"- {name}.{f.name}: {f.display}{note} — {' '.join(f.claim.split())[:200]}")
+        rows.append(f"- {f.display}{note} — {' '.join(f.claim.split())[:200]}")
     return "\n".join(rows)[:FACT_CHARS] or "(no computed facts)"
 
 
@@ -78,6 +84,13 @@ def sources_text(q: Question, manifest: dict[str, SourceInfo]) -> str:
                 f"- {src.original_file} ({src.suffix}, {src.publisher})"[:SOURCE_LINE_CHARS]
             )
     return "\n".join(rows)
+
+
+def drop_unasked_verdict(answer: str, question: str) -> str:
+    """A leading "Yes."/"No." is removed when the question asks for a value, not a yes or no."""
+    if _ASKS_YES_NO.search(question):
+        return answer
+    return _VERDICT.sub("", answer, count=1)
 
 
 def _chat(client: LLMClient, prompt: str, purpose: str, budget: QuestionBudget) -> str:
@@ -116,11 +129,12 @@ def brief(q: Question, route: Route, conv: Conventions, pairs: list[tuple[str, F
 
 
 def compose(fields: dict[str, str], client: LLMClient, budget: QuestionBudget) -> str:
-    return _chat(client, render_prompt("compose", **fields), "compose", budget)
+    text = _chat(client, render_prompt("compose", **fields), "compose", budget)
+    return drop_unasked_verdict(text, fields["question"])
 
 
 def rewrite(fields: dict[str, str], draft: str, problems: list[str], client: LLMClient,
             budget: QuestionBudget) -> str:  # fmt: skip
     listed = "\n".join(f"- {p}" for p in problems)
     prompt = render_prompt("rewrite", **fields, draft=draft, problems=listed)
-    return _chat(client, prompt, "rewrite", budget)
+    return drop_unasked_verdict(_chat(client, prompt, "rewrite", budget), fields["question"])
