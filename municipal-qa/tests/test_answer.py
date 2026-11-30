@@ -8,7 +8,8 @@ import municipal_qa.readers  # noqa: F401
 from municipal_qa.config import load_config
 from municipal_qa.llm.client import LLMClient
 from municipal_qa.pipeline import answer as answer_mod
-from municipal_qa.pipeline.answer import Deps, answer_question, clean_answer, fallback_text
+from municipal_qa.pipeline.answer import Deps, answer_question, fallback_text
+from municipal_qa.pipeline.composer import clean_answer
 from municipal_qa.readers.base import UnsupportedFormat
 from municipal_qa.schema import Question, SourceInfo
 

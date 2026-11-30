@@ -2,21 +2,16 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from municipal_qa.config import Config
 from municipal_qa.llm.budget import QuestionBudget
 from municipal_qa.llm.client import LLMClient
-from municipal_qa.llm.prompts import render_prompt
-from municipal_qa.pipeline import evidence
+from municipal_qa.pipeline import composer, evidence, verifier
 from municipal_qa.pipeline.context import parse_conventions
 from municipal_qa.retrieval.bm25 import PassageStore, search
-from municipal_qa.schema import AnswerRecord, Passage, Plan, Question, SourceInfo
-
-MAX_ANSWER_CHARS = 1500
-SOURCE_LINE_CHARS = 160
+from municipal_qa.schema import AnswerRecord, Fact, Passage, Plan, Question, Route, SourceInfo
 
 
 @dataclass
@@ -46,76 +41,6 @@ def fallback_text(q: Question) -> str:
         "The supplied sources listed for this question do not establish a definite answer to: "
         + " ".join(q.question.split())
     )
-
-
-_BULLET = re.compile(r"^\s*[-*•+]\s+")
-_NUMBERED = re.compile(r"^\s*\d{1,2}[.)]\s+")
-_BARE_MARKER = re.compile(r"^\s*(?:[-*•+]|\d{1,2}[.)])\s*$")
-
-
-def _is_item(lines: list[str], i: int) -> bool:
-    """Bullets always; `N.` only beside another `N.` line, so a leading value survives."""
-    if _BULLET.match(lines[i]):
-        return True
-    near = [lines[j] for j in (i - 1, i + 1) if 0 <= j < len(lines)]
-    return bool(_NUMBERED.match(lines[i])) and any(_NUMBERED.match(n) for n in near)
-
-
-def _fold_bullets(lines: list[str]) -> list[str]:
-    """List items become sentences of one paragraph, so no answer line starts with `- `."""
-    lines = [ln for ln in lines if not _BARE_MARKER.match(ln)]
-    out: list[str] = []
-    for i, ln in enumerate(lines):
-        if not _is_item(lines, i):
-            out.append(ln)
-            continue
-        marker = _BULLET if _BULLET.match(ln) else _NUMBERED
-        item = marker.sub("", ln, count=1).strip()
-        if item and item[-1] not in ".!?:;":
-            item += "."
-        if out and out[-1].strip():
-            out[-1] = f"{out[-1].rstrip()} {item}"
-        else:
-            out.append(item)
-    return out
-
-
-def clean_answer(text: str) -> str:
-    """Model text → one safe answer block: no think tags, headings, lists or evidence section."""
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S | re.I)
-    text = re.split(r"(?im)^\s*#+\s*evidence\b", text)[0]
-    lines = [re.sub(r"^\s*#+\s*", "", ln).rstrip() for ln in text.strip().splitlines()]
-    text = "\n".join(_fold_bullets(lines)).strip()
-    return text[:MAX_ANSWER_CHARS].strip()
-
-
-def _excerpts(passages: list[Passage]) -> str:
-    return "\n\n".join(f"[{i}] ({p.locator.text}) {p.text}" for i, p in enumerate(passages, 1))
-
-
-def _sources(q: Question, deps: Deps) -> str:
-    rows = []
-    for sid in q.source_ids:
-        src = deps.manifest.get(sid)
-        if src:
-            rows.append(
-                f"- {src.original_file} ({src.suffix}, {src.publisher})"[:SOURCE_LINE_CHARS]
-            )
-    return "\n".join(rows)
-
-
-def _compose(q: Question, passages: list[Passage], deps: Deps, budget: QuestionBudget) -> str:
-    conv = parse_conventions(q.context, q.question)
-    context = q.context + (f"\nParsed conventions: {conv.model_dump(exclude={'raw_context'})}")
-    prompt = render_prompt(
-        "compose_baseline",
-        context=context,
-        sources=_sources(q, deps),
-        excerpts=_excerpts(passages),
-        question=q.question,
-    )
-    text, _ = deps.client.chat([{"role": "user", "content": prompt}], "compose", budget)
-    return clean_answer(text)
 
 
 def answer_question(q: Question, deps: Deps) -> AnswerRecord:
@@ -148,7 +73,7 @@ def _answer_baseline(q: Question, deps: Deps, budget: QuestionBudget) -> AnswerR
     answer, fallback = "", True
     if passages and deps.client is not None:
         try:
-            answer = _compose(q, passages, deps, budget)
+            answer = composer.compose_passages(q, passages, deps.manifest, deps.client, budget)
             fallback = not answer
         except Exception as e:  # noqa: BLE001
             errors.append(f"compose: {type(e).__name__}: {e}")
@@ -184,32 +109,24 @@ def _answer_baseline(q: Question, deps: Deps, budget: QuestionBudget) -> AnswerR
 # ---------- planner path (plan §6.2) ----------
 
 TEXT_QTYPES = {"semantics", "insufficient"}
-FACT_LINES = 40
-FACT_CHARS = 5000
 
 
-def _facts_text(pairs) -> str:
-    rows = []
-    for name, f in pairs[:FACT_LINES]:
-        note = f" [{f.note}]" if f.note else ""
-        rows.append(f"- {name}.{f.name}: {f.display}{note} — {' '.join(f.claim.split())[:200]}")
-    return "\n".join(rows)[:FACT_CHARS] or "(no computed facts)"
-
-
-def _compose_planned(q, route, conv, pairs, passages, deps, budget) -> str:
-    from municipal_qa.pipeline.planner import _subs, conventions_text
-
-    prompt = render_prompt(
-        "compose",
-        conventions=conventions_text(conv),
-        sub_questions=_subs(route),
-        premise=route.premise_to_check or "none",
-        facts=_facts_text(pairs),
-        excerpts=_excerpts(passages[:6]),
-        question=q.question,
-    )
-    text, _ = deps.client.chat([{"role": "user", "content": prompt}], "compose", budget)
-    return clean_answer(text)
+def _verified(answer: str, shown: dict[str, str], route: Route, facts: list[Fact], deps: Deps,
+              budget: QuestionBudget, errors: list[str]) -> str:  # fmt: skip
+    """Plan §6.2 step 9: on a failed check, one rewrite, kept only if it has fewer problems."""
+    problems = verifier.check(answer, shown, route, facts)
+    if problems and deps.cfg.pipeline.enable_rewrite:
+        try:
+            fixed = composer.rewrite(shown, answer, problems, deps.client, budget)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"rewrite: {type(e).__name__}: {e}")
+        else:
+            left = verifier.check(fixed, shown, route, facts) if fixed else problems
+            if len(left) < len(problems):
+                answer, problems = fixed, left
+    if problems:
+        errors.append("verify: " + " | ".join(problems)[:300])
+    return answer
 
 
 def _answer_planned(q: Question, deps: Deps, budget: QuestionBudget) -> AnswerRecord:
@@ -279,14 +196,17 @@ def _answer_planned(q: Question, deps: Deps, budget: QuestionBudget) -> AnswerRe
         done = zip(ex.steps, ex.results, strict=True)
         errors += [f"step {s.save_as} {s.op}: {r.error}" for s, r in done if not r.ok]
     pairs = ex.facts() if ex else []
+    facts = [f for _, f in pairs]
     answer, fallback = "", True
     if deps.client is not None and (pairs or passages):
         try:
-            answer = _compose_planned(q, route, conv, pairs, passages, deps, budget)
+            shown = composer.brief(q, route, conv, pairs, passages)
+            answer = composer.compose(shown, deps.client, budget)
             fallback = not answer
+            if answer:
+                answer = _verified(answer, shown, route, facts, deps, budget, errors)
         except Exception as e:  # noqa: BLE001
             errors.append(f"compose: {type(e).__name__}: {e}")
-    facts = [f for _, f in pairs]
     if not answer and facts:
         answer = " ".join(f.claim.rstrip(".") + "." for f in facts[:3])
     lines = evidence.for_answer(answer, facts, passages, text_first=qtype in TEXT_QTYPES)

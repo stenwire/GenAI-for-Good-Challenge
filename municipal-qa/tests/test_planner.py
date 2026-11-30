@@ -25,6 +25,10 @@ def _info(sid, path):
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    return make_env(tmp_path, monkeypatch)
+
+
+def make_env(tmp_path, monkeypatch):
     monkeypatch.setenv("MQA_DATA_DIR", str(tmp_path))
     (tmp_path / "SourceGuide.md").write_text("# Shorthand\n\n[z] means not applicable, not zero.\n")
     (tmp_path / "revenue.csv").write_text(
@@ -49,13 +53,16 @@ def _q(text, qid="q1"):
 class Script:
     """Fake Ollama: replies by prompt kind; records every /api/chat purpose."""
 
-    def __init__(self, route=None, plan=None, repair=None, compose="2478 is the 2025 figure."):
-        self.replies = {"route": route, "plan": plan, "repair": repair, "compose": compose}
+    def __init__(self, route=None, plan=None, repair=None, compose="2478 is the 2025 figure.",
+                 rewrite=None):  # fmt: skip
+        self.replies = {"route": route, "plan": plan, "repair": repair, "compose": compose,
+                        "rewrite": rewrite}  # fmt: skip
         self.seen = []
 
     def kind(self, prompt):
         heads = (("route", "You classify"), ("plan", "You plan tool calls"),
-                 ("repair", "A tool call failed"), ("compose", "You write the final"))  # fmt: skip
+                 ("repair", "A tool call failed"), ("compose", "You write the final"),
+                 ("rewrite", "You correct a draft"))  # fmt: skip
         for k, head in heads:
             if prompt.startswith(head):
                 return k

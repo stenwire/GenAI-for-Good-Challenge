@@ -41,7 +41,7 @@ the reason recorded, when its dev score does not beat the last uploaded run.
 | M0 | Foundation | M1, M2, M6, M7, S1, S2 | 27 Nov 2026 | - | complete |
 | M1 | Baseline Submission | M3, T1, T4, S5 (basic), T3 (≥ 60) | 30 Nov 2026 | M0 | complete |
 | M2 | Tools and Planner | M4, M5, T2, T3 (≥ 90), S3, S4 | 5 Dec 2026 | M1 | complete |
-| M3 | Feature Freeze | S5 (complete), M8 (draft) | 9 Dec 2026 | M2 | not started |
+| M3 | Feature Freeze | S5 (complete), M8 (draft) | 9 Dec 2026 | M2 | in progress |
 | M4 | Final Package | M8 | 12 Dec 2026 | M3 | not started |
 
 Target dates replace the plan §12 dates, which had passed with nothing built
@@ -164,9 +164,9 @@ offline reproduction that mirrors the organisers' rerun environment.
 
 | # | Criterion | State |
 |---|---|---|
-| 1 | `answer_question` never raises and never returns a blank answer, proved by a test that injects reader, tool, LLM and budget failures | [ ] |
-| 2 | Evidence lines are built only in `pipeline/evidence.py`, match `^- SRC_[0-9a-f]{12} \| .+ \| .+$`, max 8 per answer (plan §6.9) | [ ] |
-| 3 | Verifier rejects an answer containing a number absent from the facts, proved by a test | [ ] |
+| 1 | `answer_question` never raises and never returns a blank answer, proved by a test that injects reader, tool, LLM and budget failures | [x] |
+| 2 | Evidence lines are built only in `pipeline/evidence.py`, match `^- SRC_[0-9a-f]{12} \| .+ \| .+$`, max 8 per answer (plan §6.9) | [x] |
+| 3 | Verifier rejects an answer containing a number absent from the facts, proved by a test | [x] |
 | 4 | Every run writes `run_manifest.json` (git hash, config, model name and digest, package versions, seed) and `budget.csv` | [ ] |
 | 5 | LLM preprocessing reused across questions is charged to every question that uses it (organiser thread 35998), proved by a test | [ ] |
 | 6 | Import-scan test: nothing under `pipeline/`, `tools/`, `llm/` or `cli.py` imports `evaluation.judge` | [ ] |
