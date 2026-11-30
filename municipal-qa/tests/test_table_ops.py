@@ -379,3 +379,6 @@ def test_containment_never_returns_a_different_record():
     hit, how = match_rows(names, "name", "West dock")
     assert hit["name"].tolist() == ["West dock survey"] and "containing" in how
     assert match_rows(names, "name", "doc")[0].empty  # shorter than 4 characters
+    yards = pd.DataFrame({"name": ["Paddock lane", "Mill yard"]})
+    assert match_rows(yards, "name", "Dock lane")[0].empty  # starts inside a word
+    assert match_rows(yards, "name", "Paddock")[0]["name"].tolist() == ["Paddock lane"]
