@@ -182,3 +182,59 @@ def test_unknown_source_caught_without_per_question_lists(tmp_path):
     bad.write_text(_good_text(tmp_path).replace("SRC_cccccccccccc", "SRC_dddddddddddd"))
     problems = validate_submission(bad, IDS, manifest_ids=manifest)
     assert problems == ["0c-3: cites unknown source SRC_dddddddddddd"]
+
+
+def _big(n=40):
+    claim = "value read from the published table as stored, before any rounding " * 3
+    return {
+        f"q{i}": AnswerRecord(
+            question_id=f"q{i}",
+            answer="First sentence states 12.5 ha. " + "A longer second sentence follows. " * 12,
+            evidence=[f"SRC_{i:012x} | sheet S, cell B{j} | {claim}" for j in range(8)],
+        )
+        for i in range(n)
+    }
+
+
+def _size(recs, ids):
+    from municipal_qa.submission.writer import render_submission
+
+    return len(render_submission(recs, ids).encode())
+
+
+def test_size_control_trims_claims_then_lines_then_answers(tmp_path):
+    from municipal_qa.submission.size import OverBudget, fit_to_budget, trimmed
+
+    recs = _big()
+    ids = list(recs)
+    full = _size(recs, ids)
+    same, how = fit_to_budget(recs, ids, full)  # already fits: untouched
+    assert same == recs and how.startswith("claims ≤ all chars, ≤ all evidence lines")
+    out, how = fit_to_budget(recs, ids, int(full * 0.8))  # claims alone suffice
+    assert _size(out, ids) <= full * 0.8 and "≤ all evidence lines" in how
+    assert all(len(r.evidence) == 8 and r.answer == recs[i].answer for i, r in out.items())
+    assert all(e.endswith("…") for r in out.values() for e in r.evidence)
+    out, how = fit_to_budget(recs, ids, int(full * 0.4))  # needs fewer lines, answers intact
+    assert "answers ≤ all chars" in how and all(r.answer == recs[i].answer for i, r in out.items())
+    assert all(len(r.evidence) < 8 for r in out.values())
+    tightest = {i: trimmed(r, 60, 1, None) for i, r in recs.items()}
+    budget = _size(tightest, ids) - 1  # evidence fully trimmed is not enough
+    out, how = fit_to_budget(recs, ids, budget)  # last resort: whole sentences cut
+    assert "answers ≤ all" not in how  # answers cut only once evidence cannot shrink enough
+    assert all(r.answer.startswith("First sentence states 12.5 ha.") for r in out.values())
+    assert all(r.answer.endswith(".") and len(r.answer) < len(recs["q0"].answer)
+               for r in out.values())  # fmt: skip
+    path = write_submission(out, ids, tmp_path / "S.md")
+    warnings = []
+    assert validate_submission(path, ids, warnings=warnings, max_bytes=budget) == []
+    assert warnings == [] and path.stat().st_size <= budget
+    with pytest.raises(OverBudget):
+        fit_to_budget(recs, ids, 2000)
+
+
+def test_validator_reports_size_against_the_budget(tmp_path):
+    path = write_submission(_records(), IDS, tmp_path / "S.md")
+    size = path.stat().st_size
+    warnings = []
+    assert validate_submission(path, IDS, warnings=warnings, max_bytes=size - 1) == []
+    assert warnings == [f"file is {size:,} bytes, above the {size - 1:,}-byte budget"]

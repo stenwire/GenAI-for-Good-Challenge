@@ -56,6 +56,7 @@ def validate_submission(
     source_ids: dict[str, list[str]] | None = None,
     manifest_ids: set[str] | None = None,
     warnings: list[str] | None = None,
+    max_bytes: int = SIZE_WARN_BYTES,
 ) -> list[str]:
     """Return problems ([] = valid). Non-fatal findings go to `warnings` when given."""
     warn = warnings if warnings is not None else []
@@ -69,8 +70,8 @@ def validate_submission(
         problems.append("contains \\r; line endings must be \\n")
     if raw.startswith(b"\xef\xbb\xbf"):
         problems.append("starts with a UTF-8 BOM")
-    if len(raw) > SIZE_WARN_BYTES:
-        warn.append(f"file is {len(raw):,} bytes, above the unofficial 256 KiB guidance")
+    if len(raw) > max_bytes:
+        warn.append(f"file is {len(raw):,} bytes, above the {max_bytes:,}-byte budget")
 
     preamble, blocks = parse_submission(text.replace("\r", ""))
     if preamble.strip() != "# Submission" or not text.startswith("# Submission\n"):

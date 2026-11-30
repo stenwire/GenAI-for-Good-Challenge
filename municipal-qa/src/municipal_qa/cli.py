@@ -262,6 +262,7 @@ def submit(run_id: str) -> None:
     from municipal_qa.data.manifest import load_manifest
     from municipal_qa.data.questions import load_questions
     from municipal_qa.pipeline.run import load_run_records
+    from municipal_qa.submission.size import OverBudget, fit_to_budget
     from municipal_qa.submission.validator import validate_submission
     from municipal_qa.submission.writer import write_submission
 
@@ -278,10 +279,17 @@ def submit(run_id: str) -> None:
             err=True,
         )
         raise typer.Exit(code=1)
-    out = write_submission({i: records[i] for i in ids}, ids, run_dir / "Submission.md")
+    budget = cfg.submission.max_bytes
+    try:
+        fitted, how = fit_to_budget({i: records[i] for i in ids}, ids, budget)
+    except OverBudget as e:
+        typer.echo(f"FAILED size control: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo(f"size control ({budget:,}-byte budget): {how}")
+    out = write_submission(fitted, ids, run_dir / "Submission.md")
     warnings: list[str] = []
     problems = validate_submission(
-        out, ids, {q.id: q.source_ids for q in test}, set(load_manifest(cfg)), warnings
+        out, ids, {q.id: q.source_ids for q in test}, set(load_manifest(cfg)), warnings, budget
     )
     for p in problems:
         typer.echo(f"problem: {p}", err=True)
@@ -307,7 +315,10 @@ def validate(path: Path) -> None:
         {q.id: q.source_ids for q in test},
         set(load_manifest(cfg)),
         warnings,
+        cfg.submission.max_bytes,
     )
+    size, budget = path.stat().st_size, cfg.submission.max_bytes
+    typer.echo(f"size: {size:,} of {budget:,} budget bytes ({size / budget:.0%})")
     if warnings:
         typer.echo(f"{len(warnings)} warning(s), e.g. {warnings[0]}")
     for p in problems:

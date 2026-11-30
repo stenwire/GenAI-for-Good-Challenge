@@ -31,6 +31,8 @@ pipeline:
   max_extra_plans: 2
   enable_rewrite: true
   evidence_from_top: 4   # baseline: evidence lines from the top retrieved passages
+submission:
+  max_bytes: 983040   # 960 KiB; 795,356- and 990,785-byte files were accepted (D-062)
 run:
   workers: 1          # Ollama serialises anyway; profiling/indexing may use more
   resume: true

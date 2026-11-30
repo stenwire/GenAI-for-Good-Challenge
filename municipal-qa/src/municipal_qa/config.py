@@ -116,6 +116,10 @@ class PipelineConfig(BaseModel):
     evidence_from_top: int = 4
 
 
+class SubmissionConfig(BaseModel):
+    max_bytes: int = Field(default=983_040, gt=0)  # 960 KiB, under the largest accepted file
+
+
 class RunConfig(BaseModel):
     workers: int = 1
     resume: bool = True
@@ -129,6 +133,7 @@ class Config(BaseModel):
     retrieval: RetrievalConfig
     pipeline: PipelineConfig
     run: RunConfig
+    submission: SubmissionConfig = Field(default_factory=SubmissionConfig)
 
     @field_validator("retrieval")
     @classmethod
