@@ -169,7 +169,7 @@ offline reproduction that mirrors the organisers' rerun environment.
 | 3 | Verifier rejects an answer containing a number absent from the facts, proved by a test | [x] |
 | 4 | Every run writes `run_manifest.json` (git hash, config, model name and digest, package versions, seed) and `budget.csv` | [ ] |
 | 5 | LLM preprocessing reused across questions is charged to every question that uses it (organiser thread 35998), proved by a test | [x] |
-| 6 | Import-scan test: nothing under `pipeline/`, `tools/`, `llm/` or `cli.py` imports `evaluation.judge` | [ ] |
+| 6 | Import-scan test: nothing under `pipeline/`, `tools/`, `llm/` or `cli.py` imports `evaluation.judge` | [x] |
 | 7 | Dev score beats the M1 baseline in every domain, both tables pasted | [ ] |
 | 8 | Clean reproduction from a fresh clone, with network used only for package install, runs `setup-data → profile → index → run --split test --limit 20 → submit → validate` | [ ] |
 
