@@ -2,12 +2,15 @@ import csv
 import json
 import shutil
 
+import httpx
 import pytest
 from typer.testing import CliRunner
 
 from municipal_qa.cli import app
 from municipal_qa.config import load_config
 from municipal_qa.data.questions import load_questions
+from municipal_qa.llm.budget import QuestionBudget
+from municipal_qa.llm.client import LLMClient
 from municipal_qa.pipeline import run as runner
 from municipal_qa.schema import AnswerRecord, Question
 
@@ -58,6 +61,50 @@ def test_run_is_resumable_and_logs_budget_and_errors(tmp_path):
     errors = [json.loads(x) for x in (tmp_path / "errors.jsonl").read_text().splitlines()]
     assert errors == [{"question_id": "q1", "error": "compose: LLMError", "fallback_used": True}]
     assert set(runner.load_run_records(tmp_path)) == {"q0", "q1", "q2", "q3"}
+
+
+def test_call_log_charges_a_shared_call_to_every_question(tmp_path, monkeypatch):
+    monkeypatch.setenv("MQA_DATA_DIR", str(tmp_path))
+    cfg = load_config(env_file=tmp_path / "none.env")
+    chats = []
+
+    def ollama(request):
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"model_info": {"general.parameter_count": 1}})
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": []})
+        chats.append(request)
+        return httpx.Response(200, json={"message": {"content": "x"}, "prompt_eval_count": 90,
+                                          "eval_count": 30 + 10 * len(chats)})  # fmt: skip
+
+    client = LLMClient(cfg, transport=httpx.MockTransport(ollama))
+
+    def answer(q):
+        b = QuestionBudget()
+        client.chat_shared([{"role": "user", "content": "read the guide"}], "route", b)
+        client.chat([{"role": "user", "content": q.question}], "compose", b)
+        return AnswerRecord(question_id=q.id, answer="A", evidence=[], calls=b.records(),
+                            total_calls=b.calls_used,
+                            total_generated_tokens=b.tokens_used)  # fmt: skip
+
+    runner.run_questions(_qs(3), answer, tmp_path)
+    assert len(chats) == 4  # one shared call, three compose calls
+    assert runner.write_budget_csv(tmp_path) == (3, 2, 110)
+    with open(tmp_path / "budget.csv") as f:
+        budget = list(csv.DictReader(f))
+    assert [(r["calls"], r["generated_tokens"]) for r in budget] == [("2", "90"), ("2", "100"),
+                                                                     ("2", "110")]  # fmt: skip
+    with open(tmp_path / "calls.csv") as f:
+        log = list(csv.DictReader(f))
+    assert [(r["id"], r["n"], r["purpose"], r["shared"], r["generated_tokens"]) for r in log] == [
+        ("q0", "1", "shared:route", "1", "40"), ("q0", "2", "compose", "0", "50"),
+        ("q1", "1", "shared:route", "1", "40"), ("q1", "2", "compose", "0", "60"),
+        ("q2", "1", "shared:route", "1", "40"), ("q2", "2", "compose", "0", "70"),
+    ]  # fmt: skip
+    for row in budget:
+        mine = [r for r in log if r["id"] == row["id"]]
+        assert len(mine) == int(row["calls"])
+        assert sum(int(r["generated_tokens"]) for r in mine) == int(row["generated_tokens"])
 
 
 def test_select_ids_and_limit():

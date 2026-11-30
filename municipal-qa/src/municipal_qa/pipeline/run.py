@@ -1,4 +1,4 @@
-"""Batch runner: artifacts/runs/<run_id>/ with answers, budget log, errors, manifest (plan §8)."""
+"""Batch runner: artifacts/runs/<run_id>/ with answers, budget and call logs, errors, manifest."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from importlib import metadata
 from pathlib import Path
 
 from municipal_qa.config import PROJECT_ROOT, Config
+from municipal_qa.llm.client import SHARED
 from municipal_qa.retrieval.bm25 import code_fingerprint
 from municipal_qa.schema import AnswerRecord, Question
 
@@ -98,17 +99,27 @@ def done_ids(run_dir: Path) -> set[str]:
 
 
 def write_budget_csv(run_dir: Path) -> tuple[int, int, int]:
-    """Rewrite budget.csv from answers.jsonl; returns (rows, max calls, max tokens)."""
-    rows = []
+    """Rewrite budget.csv (totals) and calls.csv (one row per charged call, shared ones included)
+    from answers.jsonl; returns (rows, max calls, max tokens)."""
+    rows, calls = [], []
     with open(run_dir / "answers.jsonl", encoding="utf-8") as f:
         for line in f:
             if line.strip():
                 r = json.loads(line)
                 rows.append((r["question_id"], r["total_calls"], r["total_generated_tokens"]))
+                for n, c in enumerate(r.get("calls", []), 1):
+                    shared = int(c["purpose"].startswith(SHARED))
+                    calls.append((r["question_id"], n, c["purpose"], shared, c["prompt_tokens"],
+                                  c["generated_tokens"], c["elapsed_ms"]))  # fmt: skip
     with open(run_dir / "budget.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["id", "calls", "generated_tokens"])
         w.writerows(rows)
+    with open(run_dir / "calls.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["id", "n", "purpose", "shared", "prompt_tokens", "generated_tokens",
+                    "elapsed_ms"])  # fmt: skip
+        w.writerows(calls)
     return len(rows), max((r[1] for r in rows), default=0), max((r[2] for r in rows), default=0)
 
 

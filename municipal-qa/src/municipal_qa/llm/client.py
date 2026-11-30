@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
@@ -13,6 +14,7 @@ from municipal_qa.llm.budget import BudgetExceeded, QuestionBudget
 from municipal_qa.schema import CallRecord
 
 MAX_CONNECT_RETRIES = 2
+SHARED = "shared:"
 
 
 class LLMError(Exception): ...
@@ -38,6 +40,7 @@ class LLMClient:
         )
         self._model_info: dict | None = None
         self._embed_info: dict | None = None
+        self._shared: dict[str, tuple[str, CallRecord]] = {}
 
     def _post(self, path: str, payload: dict) -> dict:
         # Retry only when no response arrived, so nothing was generated.
@@ -141,7 +144,9 @@ class LLMClient:
         purpose: str,
         budget: QuestionBudget,
         json_schema: dict | None = None,
+        label: str | None = None,
     ) -> tuple[str, CallRecord]:
+        """One model call charged to `budget`; `label` (default `purpose`) names it in the log."""
         if purpose not in self.llm.num_predict:
             raise ValueError(f"no num_predict configured for purpose {purpose!r}")
         num_predict = self.llm.num_predict[purpose]
@@ -162,6 +167,7 @@ class LLMClient:
         }
         if json_schema is not None:
             payload["format"] = json_schema
+        label = label or purpose
         t0 = time.perf_counter()
         try:
             data = self._post("/api/chat", payload)
@@ -169,16 +175,38 @@ class LLMClient:
             raise
         except LLMError:
             # The request may have reached the model: charge the worst case.
-            budget.record(purpose, 0, num_predict, int((time.perf_counter() - t0) * 1000))
+            budget.record(label, 0, num_predict, int((time.perf_counter() - t0) * 1000))
             raise
         elapsed = int((time.perf_counter() - t0) * 1000)
         try:
             prompt_tokens, generated, text = _parse_chat_reply(data, num_predict)
         except (TypeError, ValueError) as e:
-            budget.record(purpose, 0, num_predict, elapsed)
+            budget.record(label, 0, num_predict, elapsed)
             raise LLMError(f"{purpose}: malformed /api/chat reply: {e}") from e
         # Invalid JSON in the content is returned raw; the caller decides whether to retry.
-        budget.record(purpose, prompt_tokens, generated, elapsed)
+        budget.record(label, prompt_tokens, generated, elapsed)
+        return text, budget.records()[-1]
+
+    def chat_shared(
+        self,
+        messages: list[dict],
+        purpose: str,
+        budget: QuestionBudget,
+        json_schema: dict | None = None,
+    ) -> tuple[str, CallRecord]:
+        """A call whose output is reused by every question sending the same request; each of
+        them is charged the full call (organiser thread 35998), logged as `shared:<purpose>`."""
+        key = json.dumps([purpose, messages, json_schema], sort_keys=True)
+        if key not in self._shared:
+            self._shared[key] = self.chat(messages, purpose, budget, json_schema, SHARED + purpose)
+            return self._shared[key]
+        text, rec = self._shared[key]
+        if not budget.can_call(max(rec.generated_tokens, 1)):
+            raise BudgetExceeded(
+                f"{rec.purpose}: reuse costs {rec.generated_tokens} tokens; "
+                f"{budget.calls_left} calls and {budget.tokens_left} tokens left"
+            )
+        budget.record(rec.purpose, rec.prompt_tokens, rec.generated_tokens, rec.elapsed_ms)
         return text, budget.records()[-1]
 
     def close(self) -> None:

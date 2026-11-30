@@ -286,3 +286,31 @@ def test_well_formed_reply_charges_reported_tokens(cfg):
     client = _client(cfg, fake)
     client.chat([{"role": "user", "content": "x"}], "route", budget)
     assert budget.tokens_used == 42
+
+
+def test_shared_call_is_charged_to_every_question_that_uses_it(cfg):
+    fake = FakeOllama(eval_count=50)
+    client = _client(cfg, fake)
+    msgs = [{"role": "user", "content": "summarise the source guide"}]
+    budgets = [QuestionBudget() for _ in range(3)]
+    texts = [client.chat_shared(msgs, "route", b)[0] for b in budgets]
+    assert texts == ["Answer."] * 3 and len(fake.chats()) == 1
+    for b in budgets:
+        assert (b.calls_used, b.tokens_used) == (1, 50)
+        assert [(r.purpose, r.prompt_tokens) for r in b.records()] == [("shared:route", 321)]
+    client.chat_shared([{"role": "user", "content": "another request"}], "route", budgets[0])
+    assert len(fake.chats()) == 2 and budgets[0].calls_used == 2
+    short = QuestionBudget(max_tokens=49)
+    with pytest.raises(BudgetExceeded):
+        client.chat_shared(msgs, "route", short)
+    assert (short.calls_used, short.tokens_used) == (0, 0)
+
+
+def test_failed_shared_call_is_charged_and_not_reused(cfg):
+    client = LLMClient(cfg, transport=httpx.MockTransport(_failing_chat("500")))
+    msgs = [{"role": "user", "content": "summarise the source guide"}]
+    for _ in range(2):
+        b = QuestionBudget()
+        with pytest.raises(LLMError):
+            client.chat_shared(msgs, "route", b)
+        assert [(r.purpose, r.generated_tokens) for r in b.records()] == [("shared:route", 400)]

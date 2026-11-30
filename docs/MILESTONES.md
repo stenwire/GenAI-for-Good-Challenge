@@ -168,7 +168,7 @@ offline reproduction that mirrors the organisers' rerun environment.
 | 2 | Evidence lines are built only in `pipeline/evidence.py`, match `^- SRC_[0-9a-f]{12} \| .+ \| .+$`, max 8 per answer (plan §6.9) | [x] |
 | 3 | Verifier rejects an answer containing a number absent from the facts, proved by a test | [x] |
 | 4 | Every run writes `run_manifest.json` (git hash, config, model name and digest, package versions, seed) and `budget.csv` | [ ] |
-| 5 | LLM preprocessing reused across questions is charged to every question that uses it (organiser thread 35998), proved by a test | [ ] |
+| 5 | LLM preprocessing reused across questions is charged to every question that uses it (organiser thread 35998), proved by a test | [x] |
 | 6 | Import-scan test: nothing under `pipeline/`, `tools/`, `llm/` or `cli.py` imports `evaluation.judge` | [ ] |
 | 7 | Dev score beats the M1 baseline in every domain, both tables pasted | [ ] |
 | 8 | Clean reproduction from a fresh clone, with network used only for package install, runs `setup-data → profile → index → run --split test --limit 20 → submit → validate` | [ ] |
